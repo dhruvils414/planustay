@@ -1,3 +1,5 @@
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import type { Flight, Hotel, Message } from '../types'
 import { Sparkle } from './Icons'
 import FlightCard from './cards/FlightCard'
@@ -13,16 +15,50 @@ interface Props {
   onSelectHotel: (h: Hotel) => void
 }
 
-/** Render plain text with **bold** segments — enough for our assistant copy. */
-function richText(text: string) {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-    part.startsWith('**') && part.endsWith('**') ? (
-      <strong key={i} className="font-semibold text-slate-900">
-        {part.slice(2, -2)}
-      </strong>
-    ) : (
-      <span key={i}>{part}</span>
-    ),
+/**
+ * Render the assistant's Markdown (the AI replies in Markdown: tables, lists,
+ * bold, headings, links). Styled to sit nicely inside the chat bubble.
+ */
+function MarkdownText({ text }: { text: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+        strong: ({ children }) => (
+          <strong className="font-semibold text-slate-900">{children}</strong>
+        ),
+        ul: ({ children }) => <ul className="mb-2 list-disc space-y-0.5 pl-5">{children}</ul>,
+        ol: ({ children }) => <ol className="mb-2 list-decimal space-y-0.5 pl-5">{children}</ol>,
+        li: ({ children }) => <li>{children}</li>,
+        h1: ({ children }) => <h1 className="mb-2 mt-1 text-base font-bold text-slate-900">{children}</h1>,
+        h2: ({ children }) => <h2 className="mb-2 mt-1 text-sm font-bold text-slate-900">{children}</h2>,
+        h3: ({ children }) => <h3 className="mb-1 mt-1 text-sm font-semibold text-slate-900">{children}</h3>,
+        a: ({ href, children }) => (
+          <a href={href} target="_blank" rel="noreferrer" className="text-brand-600 underline">
+            {children}
+          </a>
+        ),
+        code: ({ children }) => (
+          <code className="rounded bg-slate-100 px-1 py-0.5 text-[0.8em] text-slate-800">{children}</code>
+        ),
+        table: ({ children }) => (
+          <div className="my-2 overflow-x-auto">
+            <table className="w-full border-collapse text-xs">{children}</table>
+          </div>
+        ),
+        th: ({ children }) => (
+          <th className="border border-slate-200 bg-slate-50 px-2 py-1 text-left font-semibold text-slate-700">
+            {children}
+          </th>
+        ),
+        td: ({ children }) => (
+          <td className="border border-slate-200 px-2 py-1 align-top">{children}</td>
+        ),
+      }}
+    >
+      {text}
+    </ReactMarkdown>
   )
 }
 
@@ -50,8 +86,8 @@ export default function MessageBubble({
         <Sparkle width={16} height={16} />
       </div>
       <div className="min-w-0 max-w-[88%] flex-1">
-        <div className="inline-block rounded-2xl rounded-tl-md bg-white px-4 py-2.5 text-sm leading-relaxed text-slate-700 shadow-sm ring-1 ring-slate-100">
-          {richText(message.text)}
+        <div className="inline-block max-w-full rounded-2xl rounded-tl-md bg-white px-4 py-2.5 text-sm leading-relaxed text-slate-700 shadow-sm ring-1 ring-slate-100">
+          <MarkdownText text={message.text} />
         </div>
 
         {message.attachment?.kind === 'flights' && (

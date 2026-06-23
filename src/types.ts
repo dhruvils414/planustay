@@ -49,9 +49,38 @@ export interface ApprovalStep {
   who: string
 }
 
+/** A leg (outbound/return) of a real flight offer from the AI/Travellez API. */
+export interface AiFlightLeg {
+  label: string
+  from: string
+  to: string
+  airline: string
+  airline_code: string
+  flight_nos: string
+  depart: string
+  depart_date: string
+  depart_time: string
+  arrive_time: string
+  duration: string
+  stops: number
+  stop_codes: string[]
+}
+
+/** A real flight offer (round-trip = two legs) returned by the AI. */
+export interface AiFlight {
+  id: string
+  price: number
+  price_display: string
+  currency: string
+  refundable: boolean
+  baggage: string
+  legs: AiFlightLeg[]
+}
+
 /** Discriminated union of the rich content an assistant message can carry. */
 export type Attachment =
   | { kind: 'flights'; items: Flight[] }
+  | { kind: 'flightResults'; items: AiFlight[]; total?: number }
   | { kind: 'hotels'; items: Hotel[] }
   | { kind: 'travelers'; items: Traveler[] }
   | { kind: 'approval'; steps: ApprovalStep[]; policySummary: string }

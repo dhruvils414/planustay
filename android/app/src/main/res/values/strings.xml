@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PlanuStay</string>
+    <string name="title_activity_main">PlanuStay</string>
+    <string name="package_name">com.planustay.app</string>
+    <string name="custom_url_scheme">com.planustay.app</string>
+</resources>

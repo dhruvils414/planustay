@@ -1,5 +1,6 @@
-import type { BookingMode, CrewMember, Message } from '../types'
-import { respond } from './assistant'
+import type { AiFlight, BookingMode, CrewMember, Message } from '../types'
+import { uid } from './assistant'
+import { streamChat } from './connector'
 import { avatarColors } from '../components/InviteModal'
 
 /**
@@ -11,9 +12,44 @@ import { avatarColors } from '../components/InviteModal'
  * backend — no component changes required.
  */
 
-/** Generate the assistant's reply to a chat message. */
-export async function sendChat(message: string, mode: BookingMode): Promise<Message[]> {
-  return respond(message, mode)
+/**
+ * Generate the assistant's reply to a chat message.
+ *
+ * Calls the real AI (Travellez AgentCore brain) through the connector and
+ * returns the full reply as a single assistant message. `mode` is currently
+ * unused by the backend but kept for API compatibility.
+ */
+export async function sendChat(message: string, _mode: BookingMode): Promise<Message[]> {
+  try {
+    let flights: AiFlight[] | undefined
+    let total: number | undefined
+    const text = await streamChat(message, (event) => {
+      if (event.type === 'flights' && event.items?.length) {
+        flights = event.items
+        total = event.total
+      }
+    })
+    const msg: Message = {
+      id: uid(),
+      role: 'assistant',
+      text: text.trim() || "I didn't get a response — please try again.",
+      ts: Date.now(),
+    }
+    if (flights?.length) {
+      msg.attachment = { kind: 'flightResults', items: flights, total }
+    }
+    return [msg]
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'Something went wrong.'
+    return [
+      {
+        id: uid(),
+        role: 'assistant',
+        text: `⚠️ ${reason}`,
+        ts: Date.now(),
+      },
+    ]
+  }
 }
 
 /** Add a person to a trip and return the new member record. */

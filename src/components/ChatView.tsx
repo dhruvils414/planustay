@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BookingMode, CrewMember, Flight, Hotel, Message, TripDetail } from '../types'
 import { greeting, uid } from '../lib/assistant'
-import { sendChat } from '../lib/api'
+import { streamChat } from '../lib/connector'
 import MessageBubble from './MessageBubble'
 import ChatInput from './ChatInput'
-import TripPanel from './TripPanel'
 import ModeSelector from './ModeSelector'
+import BookingCanvas, { type CanvasStatus, type SelectedItem } from './BookingCanvas'
+import { parseResultTable, cell, type ResultType } from '../lib/flightTable'
 import {
   Sparkle,
   UserPlus,
@@ -54,6 +55,12 @@ export default function ChatView({ trip, members, onInvite, onOpenDashboard }: P
   const [typing, setTyping] = useState(false)
   const [flight, setFlight] = useState<Flight | null>(null)
   const [hotel, setHotel] = useState<Hotel | null>(null)
+  // Booking canvas (right pane) state machine
+  const [canvasStatus, setCanvasStatus] = useState<CanvasStatus>('idle')
+  const [resultType, setResultType] = useState<ResultType | null>(null)
+  const [cards, setCards] = useState<Record<string, string>[]>([])
+  const [selected, setSelected] = useState<SelectedItem[]>([])
+  const [showApproval, setShowApproval] = useState(false)
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const timers = useRef<number[]>([])
@@ -66,17 +73,81 @@ export default function ChatView({ trip, members, onInvite, onOpenDashboard }: P
   const send = async (text: string) => {
     setMessages((prev) => [...prev, { id: uid('u'), role: 'user', text, ts: Date.now() }])
     setTyping(true)
-    const replies = await sendChat(text, mode)
-    replies.forEach((r, i) => {
-      const t = window.setTimeout(
-        () => {
-          if (i === replies.length - 1) setTyping(false)
-          setMessages((prev) => [...prev, r])
-        },
-        450 + i * 700,
+    const aid = uid('a')
+    let acc = ''
+    let started = false
+    try {
+      // Stream the reply in live so it feels like a real conversation.
+      await streamChat(text, (ev) => {
+        // A search tool starting → put the canvas into "scanning".
+        if (ev.type === 'tool_start' && ev.tool_name) {
+          const n = ev.tool_name
+          if (n.includes('search_flights')) { setResultType('flight'); setCards([]); setCanvasStatus('scanning') }
+          else if (n.includes('search_hotels') || n.includes('hotel_rates')) { setResultType('hotel'); setCards([]); setCanvasStatus('scanning') }
+          else if (n.includes('search_cars')) { setResultType('car'); setCards([]); setCanvasStatus('scanning') }
+        }
+        if (ev.type === 'text' && ev.data) {
+          acc += ev.data
+          setTyping(false)
+          setMessages((prev) => {
+            if (!started) {
+              started = true
+              return [...prev, { id: aid, role: 'assistant', text: acc, ts: Date.now() }]
+            }
+            return prev.map((m) => (m.id === aid ? { ...m, text: acc } : m))
+          })
+        }
+      })
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Something went wrong.'
+      setMessages((prev) =>
+        started
+          ? prev.map((m) => (m.id === aid ? { ...m, text: `${m.text}\n\n⚠️ ${reason}` } : m))
+          : [...prev, { id: aid, role: 'assistant', text: `⚠️ ${reason}`, ts: Date.now() }],
       )
-      timers.current.push(t)
-    })
+    } finally {
+      setTyping(false)
+    }
+    // Results found → stream them into the canvas as option cards.
+    const parsed = parseResultTable(acc)
+    if (parsed && parsed.rows.length) {
+      setResultType(parsed.type)
+      setCards(parsed.rows)
+      setCanvasStatus('awaiting')
+    } else {
+      setCanvasStatus((prev) => (prev === 'scanning' ? 'idle' : prev))
+    }
+  }
+
+  // Pick a card from the booking canvas → add it, then drive the next step.
+  const selectCard = (row: Record<string, string>, _idx: number) => {
+    const type: ResultType = resultType ?? 'flight'
+    const priceStr = cell(row, 'price')
+    let title: string
+    let meta: string
+    if (type === 'hotel') {
+      title = cell(row, 'hotel', 'name', 'property') || 'Hotel'
+      meta = cell(row, 'area', 'check', 'dates')
+    } else if (type === 'car') {
+      title = cell(row, 'vehicle', 'car', 'vendor') || 'Car'
+      meta = cell(row, 'type', 'pickup')
+    } else {
+      title = cell(row, 'airline') || 'Flight'
+      meta = cell(row, 'outbound', 'depart')
+    }
+    const kind: SelectedItem['kind'] = type === 'hotel' ? 'hotel' : type === 'car' ? 'car' : 'flight'
+    setSelected((prev) => [...prev, { kind, title, meta, priceDisplay: priceStr }])
+    setCards([])
+
+    if (kind === 'flight') {
+      send(`Add the ${title} flight to my trip — now find me hotels for the stay.`)
+    } else if (kind === 'hotel') {
+      setShowApproval(true)
+      setCanvasStatus('processed')
+      send(`Add ${title} to my trip. That's everything — give me a quick trip summary.`)
+    } else {
+      setCanvasStatus('processed')
+    }
   }
 
   const handleQuickReply = (text: string) => {
@@ -220,7 +291,14 @@ export default function ChatView({ trip, members, onInvite, onOpenDashboard }: P
           <ChatInput onSend={send} disabled={typing} />
         </main>
 
-        <TripPanel mode={mode} flight={flight} hotel={hotel} travelerCount={travelerCountFor(mode)} />
+        <BookingCanvas
+          status={canvasStatus}
+          resultType={resultType}
+          cards={cards}
+          selected={selected}
+          showApproval={showApproval}
+          onSelectCard={selectCard}
+        />
       </div>
     </div>
   )

@@ -18,7 +18,45 @@ npm run build    # production build (type-checks too)
 npm start        # serve the production build
 ```
 
-## Deploy (to show clients)
+## Native apps (iOS + Android)
+
+The app is wrapped with **Capacitor 8** to ship as real iOS and Android apps from this same
+codebase. The web build (`out/`) is packaged into each native shell.
+
+```bash
+# iOS  (requires Xcode + CocoaPods — installed on this machine ✓)
+npm run ios          # builds web, syncs, opens Xcode → press ▶ to run
+
+# Android  (requires Android Studio + JDK — install first)
+npm run android      # builds web, syncs, opens Android Studio → press ▶ to run
+
+# Just re-sync web changes into the native projects:
+npm run cap:sync
+```
+
+Quick simulator run without opening Xcode:
+
+```bash
+npm run sync
+cd ios/App && xcodebuild -scheme App -sdk iphonesimulator \
+  -destination 'platform=iOS Simulator,name=iPhone 17' CODE_SIGNING_ALLOWED=NO build
+xcrun simctl boot "iPhone 17"; open -a Simulator
+xcrun simctl install booted <path-to>/App.app
+xcrun simctl launch booted com.planustay.app
+```
+
+- **App ID:** `com.planustay.app` · **Name:** PlanuStay (edit in `capacitor.config.ts`).
+- Native config (splash screen, status bar, keyboard) lives in `capacitor.config.ts`.
+- The `ios/` and `android/` folders are generated native projects — commit them; build
+  artifacts inside are git-ignored by Capacitor.
+- To publish: open in Xcode / Android Studio, set a signing team / keystore, then Archive → upload
+  to App Store Connect / Google Play.
+
+> The marketing landing page is mobile-responsive. The in-app **workspace** (sidebar + trip/map
+> panels) is still desktop-first and will feel cramped on a phone until a responsive pass — worth
+> doing before a serious mobile demo.
+
+## Deploy web (to show clients)
 
 **Vercel (easiest):**
 1. Push this folder to a GitHub repo.
